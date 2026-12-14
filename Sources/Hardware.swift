@@ -66,6 +66,12 @@ struct PortState {
     var charger: Charger?
     var devices: [Device] = []
     var screen: Screen?
+    var controllerID: UUID?
+    func outputText() -> String? {
+        guard charger == nil, let controllerID, let w = Hardware.outputWatts(controllerID) else { return nil }
+        let value = max(0.1, w).formatted(.number.precision(.fractionLength(1)))
+        return L("Portausgang", "Port output", "端口输出") + (w < 0.1 ? " <" : " ") + value + " W"
+    }
     var chargeText: String? {
         charger.map { c in
             let v = c.volts.rounded() == c.volts ? "\(Int(c.volts)) V" : String(format: "%.1f V", c.volts)
@@ -302,6 +308,12 @@ enum Hardware {
             p.transports = prop(e, "TransportsActive") as? [String] ?? []
             // MagSafe has no port-location; it is always at the far back on the left.
             p.location = mag ? "magsafe" : location(e)
+            var parent: io_registry_entry_t = 0
+            if p.active, !mag, IORegistryEntryGetParentEntry(e, kIOServicePlane, &parent) == KERN_SUCCESS {
+                defer { IOObjectRelease(parent) }
+                if IOObjectConformsTo(parent, "AppleHPMDevice") != 0, let id = prop(parent, "UUID") as? String,
+                   id != "00000000-0000-0000-0000-000000000000" { p.controllerID = UUID(uuidString: id) }
+            }
             ports[p.number] = p
         }
         each("IOPortTransportComponentCCUSBPDSOPp") { e in
